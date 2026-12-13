@@ -1,0 +1,342 @@
+#usda 1.0
+(
+    defaultPrim = "PiPERAllegro"
+    metersPerUnit = 1
+    upAxis = "Z"
+)
+
+def Xform "PiPERAllegro"
+{
+    def Xform "Arm" (
+        prepend references = @./piper/piper.usd@
+    )
+    {
+        over "gripper_base" (
+            active = false
+        )
+        {
+        }
+
+        over "link7" (
+            active = false
+        )
+        {
+        }
+
+        over "link8" (
+            active = false
+        )
+        {
+        }
+
+        over "joints"
+        {
+            over "joint6_to_gripper_base" (
+                active = false
+            )
+            {
+            }
+
+            over "joint7" (
+                active = false
+            )
+            {
+            }
+
+            over "joint8" (
+                active = false
+            )
+            {
+            }
+
+            def PhysicsFixedJoint "wrist_to_allegro"
+            {
+                rel physics:body0 = </PiPERAllegro/Arm/link6>
+                rel physics:body1 = </PiPERAllegro/Arm/Allegro/allegro_mount>
+                bool physics:collisionEnabled = 0
+                point3f physics:localPos0 = (0, 0, 0.003)
+                point3f physics:localPos1 = (0, 0, 0)
+                quatf physics:localRot0 = (1, 0, 0, 0)
+                quatf physics:localRot1 = (1, 0, 0, 0)
+            }
+
+            over "joint1" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 0.5235988
+                float drive:angular:physics:stiffness = 6.1086526
+                uniform token drive:angular:physics:type = "force"
+            }
+
+            over "joint2" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 0.5235988
+                float drive:angular:physics:stiffness = 6.1086526
+                uniform token drive:angular:physics:type = "force"
+            }
+
+            over "joint3" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 0.5235988
+                float drive:angular:physics:stiffness = 6.1086526
+                uniform token drive:angular:physics:type = "force"
+            }
+
+            over "joint4" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 0.5235988
+                float drive:angular:physics:stiffness = 6.1086526
+                uniform token drive:angular:physics:type = "force"
+            }
+
+            over "joint5" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 0.5235988
+                float drive:angular:physics:stiffness = 6.1086526
+                uniform token drive:angular:physics:type = "force"
+            }
+
+            over "joint6" (
+                prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+            )
+            {
+                float drive:angular:physics:damping = 0.5235988
+                float drive:angular:physics:stiffness = 6.1086526
+                uniform token drive:angular:physics:type = "force"
+            }
+        }
+
+        def Xform "Allegro" (
+            delete apiSchemas = ["PhysicsArticulationRootAPI"]
+            prepend references = @./allegro/allegro_hand_instanceable.usd@
+        )
+        {
+            matrix4d xformOp:transform = ( (0.08709366995972789, -0.000004146302503482003, -0.9962001267997078, 0), (0.000010267292873801598, 0.9999999999419629, -0.0000032644909379382905, 0), (0.9962001267554268, -0.00000994396196643557, 0.08709366999724455, 0), (0.05913113171562013, -8.943653067469734e-8, 0.21345441448338803, 1) )
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+
+            over "root_joint" (
+                active = false
+            )
+            {
+            }
+
+            over "palm_link"
+            {
+                over "index_joint_0" (
+                    prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+                )
+                {
+                    float drive:angular:physics:damping = 0.0026179939
+                    float drive:angular:physics:maxForce = 0.5
+                    float drive:angular:physics:stiffness = 0.05235988
+                    uniform token drive:angular:physics:type = "force"
+                }
+
+                over "middle_joint_0" (
+                    prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+                )
+                {
+                    float drive:angular:physics:damping = 0.0026179939
+                    float drive:angular:physics:maxForce = 0.5
+                    float drive:angular:physics:stiffness = 0.05235988
+                    uniform token drive:angular:physics:type = "force"
+                }
+
+                over "ring_joint_0" (
+                    prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+                )
+                {
+                    float drive:angular:physics:damping = 0.0026179939
+                    float drive:angular:physics:maxForce = 0.5
+                    float drive:angular:physics:stiffness = 0.05235988
+                    uniform token drive:angular:physics:type = "force"
+                }
+
+                over "thumb_joint_0" (
+                    prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+                )
+                {
+                    float drive:angular:physics:damping = 0.0026179939
+                    float drive:angular:physics:maxForce = 0.5
+                    float drive:angular:physics:stiffness = 0.05235988
+                    uniform token drive:angular:physics:type = "force"
+                }
+            }
+
+            over "index_link_0"
+            {
+                over "index_joint_1" (
+                    prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+                )
+                {
+                    float drive:angular:physics:damping = 0.0026179939
+                    float drive:angular:physics:maxForce = 0.5
+                    float drive:angular:physics:stiffness = 0.05235988
+                    uniform token drive:angular:physics:type = "force"
+                }
+            }
+
+            over "index_link_1"
+            {
+                over "index_joint_2" (
+                    prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+                )
+                {
+                    float drive:angular:physics:damping = 0.0026179939
+                    float drive:angular:physics:maxForce = 0.5
+                    float drive:angular:physics:stiffness = 0.05235988
+                    uniform token drive:angular:physics:type = "force"
+                }
+            }
+
+            over "index_link_2"
+            {
+                over "index_joint_3" (
+                    prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+                )
+                {
+                    float drive:angular:physics:damping = 0.0026179939
+                    float drive:angular:physics:maxForce = 0.5
+                    float drive:angular:physics:stiffness = 0.05235988
+                    uniform token drive:angular:physics:type = "force"
+                }
+            }
+
+            over "middle_link_0"
+            {
+                over "middle_joint_1" (
+                    prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+                )
+                {
+                    float drive:angular:physics:damping = 0.0026179939
+                    float drive:angular:physics:maxForce = 0.5
+                    float drive:angular:physics:stiffness = 0.05235988
+                    uniform token drive:angular:physics:type = "force"
+                }
+            }
+
+            over "middle_link_1"
+            {
+                over "middle_joint_2" (
+                    prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+                )
+                {
+                    float drive:angular:physics:damping = 0.0026179939
+                    float drive:angular:physics:maxForce = 0.5
+                    float drive:angular:physics:stiffness = 0.05235988
+                    uniform token drive:angular:physics:type = "force"
+                }
+            }
+
+            over "middle_link_2"
+            {
+                over "middle_joint_3" (
+                    prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+                )
+                {
+                    float drive:angular:physics:damping = 0.0026179939
+                    float drive:angular:physics:maxForce = 0.5
+                    float drive:angular:physics:stiffness = 0.05235988
+                    uniform token drive:angular:physics:type = "force"
+                }
+            }
+
+            over "ring_link_0"
+            {
+                over "ring_joint_1" (
+                    prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+                )
+                {
+                    float drive:angular:physics:damping = 0.0026179939
+                    float drive:angular:physics:maxForce = 0.5
+                    float drive:angular:physics:stiffness = 0.05235988
+                    uniform token drive:angular:physics:type = "force"
+                }
+            }
+
+            over "ring_link_1"
+            {
+                over "ring_joint_2" (
+                    prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+                )
+                {
+                    float drive:angular:physics:damping = 0.0026179939
+                    float drive:angular:physics:maxForce = 0.5
+                    float drive:angular:physics:stiffness = 0.05235988
+                    uniform token drive:angular:physics:type = "force"
+                }
+            }
+
+            over "ring_link_2"
+            {
+                over "ring_joint_3" (
+                    prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+                )
+                {
+                    float drive:angular:physics:damping = 0.0026179939
+                    float drive:angular:physics:maxForce = 0.5
+                    float drive:angular:physics:stiffness = 0.05235988
+                    uniform token drive:angular:physics:type = "force"
+                }
+            }
+
+            over "thumb_link_0"
+            {
+                over "thumb_joint_1" (
+                    prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+                )
+                {
+                    float drive:angular:physics:damping = 0.0026179939
+                    float drive:angular:physics:maxForce = 0.5
+                    float drive:angular:physics:stiffness = 0.05235988
+                    uniform token drive:angular:physics:type = "force"
+                }
+            }
+
+            over "thumb_link_1"
+            {
+                over "thumb_joint_2" (
+                    prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+                )
+                {
+                    float drive:angular:physics:damping = 0.0026179939
+                    float drive:angular:physics:maxForce = 0.5
+                    float drive:angular:physics:stiffness = 0.05235988
+                    uniform token drive:angular:physics:type = "force"
+                }
+            }
+
+            over "thumb_link_2"
+            {
+                over "thumb_joint_3" (
+                    prepend apiSchemas = ["PhysicsDriveAPI:angular"]
+                )
+                {
+                    float drive:angular:physics:damping = 0.0026179939
+                    float drive:angular:physics:maxForce = 0.5
+                    float drive:angular:physics:stiffness = 0.05235988
+                    uniform token drive:angular:physics:type = "force"
+                }
+            }
+        }
+
+        over "root_joint" (
+            prepend apiSchemas = ["PhysxArticulationAPI"]
+        )
+        {
+            bool physxArticulation:enabledSelfCollisions = 1
+            int physxArticulation:solverPositionIterationCount = 16
+            int physxArticulation:solverVelocityIterationCount = 4
+        }
+    }
+}
+
