@@ -8,29 +8,41 @@ from pathlib import Path
 from isaacsim import SimulationApp
 
 
-# 根据脚本位置找到项目根目录。JSON 存放针对当前固定桌面场景规划出来的关节角。
+# 根据脚本位置找到项目根目录。两份 JSON 分别存放俯抓与原有侧抓的关节角。
 PROJECT_DIR = Path(__file__).resolve().parents[1]
-PLAN_PATH = PROJECT_DIR / "configs/pick_place_waypoints.json"
+PLAN_PATHS = {
+    "top": PROJECT_DIR / "configs/pick_place_top_grasp_waypoints.json",
+    "side": PROJECT_DIR / "configs/pick_place_waypoints.json",
+}
 
 
-def run(app: SimulationApp, headless: bool) -> None:
+def run(app: SimulationApp, headless: bool, plan_path: Path, check_top_grasp: bool) -> None:
     # 这些接口在 Isaac Sim 启动后导入。NumPy 用来插值路径和检查速度。
     import numpy as np
     from isaacsim.core.utils.viewports import set_camera_view
+    from scipy.spatial.transform import Rotation
 
     from rlpick.envs.pick_place_env import cube_is_settled_in_bin
-    from rlpick.sim.robot_control import RobotControl
+    from rlpick.sim.robot_control import ARM_JOINTS, FINGER_JOINTS, RobotControl
     from rlpick.sim.scene import ARM_HOME, BIN_POSITION, build_scene
 
     # read_text() 读取文件文本，json.loads() 转成字典。臂关节顺序为 joint1～joint6，
     # 手指按食指、中指、无名指、拇指排列，每根手指按关节 0～3 排列，角度均为弧度。
-    plan = json.loads(PLAN_PATH.read_text(encoding="utf-8"))
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
     waypoints = {name: np.asarray(angles) for name, angles in plan["arm_waypoints_rad"].items()}
     opened = np.asarray(plan["finger_targets_rad"]["opened"])
     closed = np.asarray(plan["finger_targets_rad"]["closed"])
 
+    # 俯抓从正前方的 home 出发，手指轻微弯曲。抓取预形使用单独的 opened 目标。
+    start_waypoint = plan.get("start_waypoint")
+    home = np.asarray(ARM_HOME) if start_waypoint is None else waypoints[start_waypoint]
+    neutral = np.asarray(plan["finger_targets_rad"].get("neutral", opened))
+    initial_positions = None
+    if start_waypoint is not None:
+        initial_positions = dict(zip(ARM_JOINTS + FINGER_JOINTS, np.concatenate((home, neutral)), strict=True))
+
     # build_scene() 初始化物理。RobotControl 使用这个已运行的关节树读取状态并发送位置目标。
-    scene = build_scene()
+    scene = build_scene(initial_joint_positions=initial_positions)
     robot = RobotControl(scene.robot)
     # ** 将字典键值展开为具名参数 stiffness 和 damping。参数只作用于此次仿真中的手指驱动。
     robot.set_finger_gains(**plan["finger_drive"])
@@ -66,6 +78,16 @@ def run(app: SimulationApp, headless: bool) -> None:
         # get_world_pose() 返回位置和四元数。这里提取位置，并复制一份用于记录轨迹前后的差。
         return scene.cube.get_world_pose()[0].copy()
 
+    def check_hand_back(label):
+        # Allegro 的手背法向是手掌坐标系的 -Z。用实际四元数把它转到世界坐标系。
+        # 单位向量与世界 +Z 的点积等于它们夹角的余弦，因此取旋转结果的 Z 分量。
+        _, palm_quaternion = robot.get_palm_pose()
+        back = Rotation.from_quat(palm_quaternion, scalar_first=True).apply([0, 0, -1])
+        angle = np.degrees(np.arccos(np.clip(back[2], -1.0, 1.0)))
+        print(f"{label}时，实测手背偏离竖直向上 {angle:.1f}°", flush=True)
+        if check_top_grasp and angle > 30.0:
+            raise RuntimeError(f"{label}时，手背偏离竖直向上超过 30°。")
+
     def check_placed():
         # 复用强化学习环境的几何与速度判定，使演示验收使用同一组盒子尺寸和静止阈值。
         position, quaternion = scene.cube.get_world_pose()
@@ -75,11 +97,18 @@ def run(app: SimulationApp, headless: bool) -> None:
         if not cube_is_settled_in_bin(position, quaternion, velocity, spin):
             raise RuntimeError("松手后，方块未完全落入盒内并静止。")
 
-    print("1/5 张手，接近方块", flush=True)
-    home = np.asarray(ARM_HOME)
-    advance(home, opened, 75)
+    print("1/5 从初始姿态接近方块", flush=True)
+    advance(home, neutral, 75)
+    if check_top_grasp:
+        check_hand_back("起始")
     start_position = cube_center()
-    move_arm(home, waypoints["pregrasp"], opened, 32)
+    approach_start = home
+    if check_top_grasp:
+        # 先保持自然手形转向方块，再在桌面上方完成张手准备。
+        approach_start = waypoints["carry_start"]
+        move_arm(home, approach_start, neutral, 36)
+        move_fingers(approach_start, neutral, opened, 14)
+    move_arm(approach_start, waypoints["pregrasp"], opened, 32)
     move_arm(waypoints["pregrasp"], waypoints["approach_mid"], opened, 15)
     move_arm(waypoints["approach_mid"], waypoints["approach_low"], opened, 12)
     move_arm(waypoints["approach_low"], waypoints["grasp"], opened, 10)
@@ -88,6 +117,7 @@ def run(app: SimulationApp, headless: bool) -> None:
     print("2/5 拇指与食指合拢，抬起方块", flush=True)
     move_fingers(waypoints["grasp"], opened, closed, 21)
     advance(waypoints["grasp"], closed, 50)
+    check_hand_back("夹持")
     move_arm(waypoints["grasp"], waypoints["lift_low"], closed, 20)
     move_arm(waypoints["lift_low"], waypoints["lift"], closed, 16)
     # 用实际方块高度验收抬升。手抬起来但方块没跟着走时，脚本在这里报错。
@@ -129,15 +159,17 @@ def main() -> None:
     sys.path.insert(0, str(PROJECT_DIR / "src"))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--headless", action="store_true", help="只运行仿真验证，不显示窗口。")
+    parser.add_argument("--plan", choices=PLAN_PATHS, default="top", help="top 为俯抓，side 为原侧抓。")
     args = parser.parse_args()
     # 在导入仿真接口前先启动 Isaac Sim。
     app = SimulationApp({"headless": args.headless})
     try:
-        run(app, args.headless)
+        run(app, args.headless, PLAN_PATHS[args.plan], check_top_grasp=args.plan == "top")
     except KeyboardInterrupt:
         # Ctrl+C 或主动关窗口时进入这里，随后正常关闭应用。
         pass
-    app.close()
+    finally:
+        app.close()
 
 
 if __name__ == "__main__":

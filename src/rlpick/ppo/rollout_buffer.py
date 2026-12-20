@@ -7,26 +7,27 @@ import torch
 
 @dataclass
 class Transition:
-    # 一条 Transition 表示一次环境交互。
-    # 单环境下，obs 的形状是 [83]，raw_action 的形状是 [7]。
+    # 每条记录包含同一时刻所有环境的数据。标量形式也用于单环境调用者。
     obs: torch.Tensor
     raw_action: torch.Tensor
-    old_log_prob: float
-    value: float
-    reward: float
-    next_value: float
-    terminated: bool
-    truncated: bool
+    old_log_prob: torch.Tensor | float
+    value: torch.Tensor | float
+    reward: torch.Tensor | float
+    next_value: torch.Tensor | float
+    terminated: torch.Tensor | bool
+    truncated: torch.Tensor | bool
+    history: torch.Tensor | None = None
 
 
 @dataclass
 class RolloutBatch:
-    # 训练使用整批张量。所有字段的第一维都是采样步数。
+    # 训练使用整批张量。第一维包含所有采样时刻和环境。
     observations: torch.Tensor
     raw_actions: torch.Tensor
     old_log_probs: torch.Tensor
     advantages: torch.Tensor
     returns: torch.Tensor
+    histories: torch.Tensor | None = None
 
 
 class RolloutBuffer:
@@ -46,27 +47,34 @@ class RolloutBuffer:
         # 因为第 t 步的优势需要第 t+1 步的优势才能算出来。
         if not self.steps:
             raise ValueError("Cannot calculate GAE for an empty rollout.")
-        advantages = torch.empty(len(self.steps), dtype=torch.float32)
-        carry = 0.0
+        def stack(field: str, dtype=torch.float32):
+            return torch.stack([
+                torch.as_tensor(getattr(step, field), dtype=dtype, device=device) for step in self.steps
+            ])
+
+        # 先在 [时间, 环境] 上做 GAE。每个环境都有自己的递推和结束标志。
+        values = stack("value")
+        terminated = stack("terminated", torch.bool)
+        done = terminated | stack("truncated", torch.bool)
+        delta = stack("reward") + gamma * stack("next_value").masked_fill(terminated, 0) - values
+        advantages = torch.empty_like(values)
+        carry = torch.zeros_like(values[0])
         for index in range(len(self.steps) - 1, -1, -1):
-            step = self.steps[index]
-            # 真正终止之后没有未来价值。超时对应的最后一个状态仍由 Critic 估值。
-            bootstrap = 0.0 if step.terminated else step.next_value
-            delta = step.reward + gamma * bootstrap - step.value
-            # 成功、失败、超时都会接到一个新回合，所以任何一种结束都切断优势递推。
-            if step.terminated or step.truncated:
-                carry = 0.0
-            carry = delta + gamma * gae_lambda * carry
+            carry = delta[index] + gamma * gae_lambda * carry.masked_fill(done[index], 0)
             advantages[index] = carry
 
-        # 价值网络拟合未归一化的目标回报。优势归一化只用于减少 Actor 更新的尺度波动。
-        values = torch.tensor([step.value for step in self.steps], dtype=torch.float32)
-        returns = advantages + values
+        # 超时仍使用复位前的价值估计，只在这里将环境与时间合并成 PPO 样本维。
+        returns = (advantages + values).flatten()
         normalized = (advantages - advantages.mean()) / (advantages.std(unbiased=False) + 1e-8)
+        observations = stack("obs")
+        actions = stack("raw_action")
+        # 按与动作相同的时间、环境顺序展平，随机打乱小批次后仍能找到对应的上一帧。
+        histories = None if self.steps[0].history is None else stack("history").flatten(0, 1)
         return RolloutBatch(
-            observations=torch.stack([step.obs for step in self.steps]).to(device),
-            raw_actions=torch.stack([step.raw_action for step in self.steps]).to(device),
-            old_log_probs=torch.tensor([step.old_log_prob for step in self.steps], dtype=torch.float32, device=device),
-            advantages=normalized.to(device),
-            returns=returns.to(device),
+            histories=histories,
+            observations=observations.reshape(-1, observations.shape[-1]),
+            raw_actions=actions.reshape(-1, actions.shape[-1]),
+            old_log_probs=stack("old_log_prob").flatten(),
+            advantages=normalized.flatten(),
+            returns=returns,
         )

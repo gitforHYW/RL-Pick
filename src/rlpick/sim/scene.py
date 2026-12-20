@@ -39,7 +39,7 @@ class PickPlaceScene:
     cube: SingleRigidPrim
 
 
-def build_scene() -> PickPlaceScene:
+def build_scene(*, initial_joint_positions: dict[str, float] | None = None) -> PickPlaceScene:
     """创建场景并让装配体保持初始关节目标，方块由物理引擎接管。"""
 
     # physics_dt 是物理步长，rendering_dt 是渲染间隔。1.0 表示每个场景长度单位为一米。
@@ -57,11 +57,47 @@ def build_scene() -> PickPlaceScene:
         scale=np.array([5.0, 5.0, 0.05]),
         color=np.array([0.30, 0.34, 0.38]),
     )
+    # DomeLight 为整个场景提供环境光。灯光由本场景生成，无需下载环境贴图。
+    fill = UsdLux.DomeLight.Define(stage, "/World/FillLight")
+    fill.CreateIntensityAttr(350.0)
+    # DistantLight 模拟来自固定方向的平行光，补上桌面和模型的高光与阴影。
+    key = UsdLux.DistantLight.Define(stage, "/World/KeyLight")
+    key.CreateIntensityAttr(1800.0)
+    # AddRotateXYZOp() 创建角度制的旋转属性，Vec3f 表示绕 X、Y、Z 的旋转分量。
+    UsdGeom.Xformable(key).AddRotateXYZOp().Set(Gf.Vec3f(-35.0, -25.0, 0.0))
+
+    robot_path, cube_path = author_pick_place(stage, "/World")
+    robot = world.scene.add(SingleArticulation(robot_path, name="piper_allegro", reset_xform_properties=False))
+    cube = world.scene.add(SingleRigidPrim(cube_path, name="dex_cube", reset_xform_properties=False))
+
+    # 第一次 reset 让 Isaac Sim 解析关节和刚体。之后可以查询关节索引并设置姿态。
+    world.reset()
+    # 每个自由度占据数组中的一个位置。用关节名查索引，避免依赖物理引擎的排列顺序。
+    home = np.zeros(robot.num_dof)
+    for index, angle in enumerate(ARM_HOME, start=1):
+        home[robot.get_dof_index(f"joint{index}")] = angle
+    # 把拇指根部放在装配验证时用的 0.28 rad 位置，其他手指沿用上面数组里的零值。
+    home[robot.get_dof_index("thumb_joint_0")] = 0.28
+    # 演示可以按关节名指定起点。机械臂和手指从第一帧就处于指定姿态。
+    if initial_joint_positions is not None:
+        for name, angle in initial_joint_positions.items():
+            home[robot.get_dof_index(name)] = angle
+    # 保存机器人默认关节状态。同时把当前关节放到这个姿态，并给驱动器设同样的目标。
+    robot.set_joints_default_state(positions=home)
+    robot.set_joint_positions(home)
+    robot.apply_action(ArticulationAction(joint_positions=home))
+
+    # 返回句柄。预览脚本用 world 推进仿真，用 robot 和 cube 读取实际状态。
+    return PickPlaceScene(world=world, robot=robot, cube=cube)
+
+
+def author_pick_place(stage, root: str) -> tuple[str, str]:
+    """在指定根节点下创建可复制的桌子、机器人、盒子和方块。"""
     # 先定义桌子的父节点，便于在 Stage 树里统一选中桌面和桌腿。
-    UsdGeom.Xform.Define(stage, "/World/Table")
+    UsdGeom.Xform.Define(stage, f"{root}/Table")
     # 桌板厚 0.06 m，中心放在桌面以下 0.03 m。由于桌面 Z=0，装配体可以保持源 USD 的底座位置。
     FixedCuboid(
-        prim_path="/World/Table/Top",
+        prim_path=f"{root}/Table/Top",
         name="table_top",
         position=np.array([0.25, 0.0, TABLE_TOP_Z - 0.03]),
         size=1.0,
@@ -75,7 +111,7 @@ def build_scene() -> PickPlaceScene:
     # enumerate() 给每个 (x, y) 坐标分配编号，供 USD 节点名和 Python 对象名使用。
     for index, (x, y) in enumerate(((-0.12, -0.31), (-0.12, 0.31), (0.62, -0.31), (0.62, 0.31)), start=1):
         FixedCuboid(
-            prim_path=f"/World/Table/Leg{index}",
+            prim_path=f"{root}/Table/Leg{index}",
             name=f"table_leg_{index}",
             position=np.array([x, y, leg_center_z]),
             size=1.0,
@@ -83,55 +119,29 @@ def build_scene() -> PickPlaceScene:
             color=np.array([0.24, 0.27, 0.30]),
         )
 
-    # DomeLight 为整个场景提供环境光。灯光由本场景生成，无需下载环境贴图。
-    fill = UsdLux.DomeLight.Define(stage, "/World/FillLight")
-    fill.CreateIntensityAttr(350.0)
-    # DistantLight 模拟来自固定方向的平行光，补上桌面和模型的高光与阴影。
-    key = UsdLux.DistantLight.Define(stage, "/World/KeyLight")
-    key.CreateIntensityAttr(1800.0)
-    # AddRotateXYZOp() 创建角度制的旋转属性，Vec3f 表示绕 X、Y、Z 的旋转分量。
-    UsdGeom.Xformable(key).AddRotateXYZOp().Set(Gf.Vec3f(-35.0, -25.0, 0.0))
-
     # 文件路径和 USD 节点路径是两种路径。AddReference() 把本地文件的默认节点挂到 robot_path。
-    robot_path = "/World/PiPERAllegro"
+    robot_path = f"{root}/PiPERAllegro"
     robot_prim = stage.DefinePrim(robot_path, "Xform")
     robot_prim.GetReferences().AddReference(str(ASSET_DIR / "robots/piper_allegro.usda"))
-    # 注册关节树以便 world.reset() 初始化物理句柄。保留装配 USD 原有的坐标变换。
-    robot = world.scene.add(SingleArticulation(robot_path, name="piper_allegro", reset_xform_properties=False))
 
     # 盒子的原点在盒底。盒子资产的底板和四壁已有碰撞设置，可直接引用到桌面高度。
-    bin_placement = UsdGeom.Xform.Define(stage, "/World/BoxPlacement")
+    bin_placement = UsdGeom.Xform.Define(stage, f"{root}/BoxPlacement")
     # * 将 XYZ 元组拆成 Vec3d 的三个位置参数。
     bin_placement.AddTranslateOp().Set(Gf.Vec3d(*BIN_POSITION))
-    stage.DefinePrim("/World/BoxPlacement/OpenBin", "Xform").GetReferences().AddReference(
+    stage.DefinePrim(f"{root}/BoxPlacement/OpenBin", "Xform").GetReferences().AddReference(
         str(ASSET_DIR / "objects/open_bin/open_bin.usda")
     )
 
     # 在方块的父节点设置起点和缩放，方块自身的 USD 保留现有物理属性。
-    cube_placement = UsdGeom.Xform.Define(stage, "/World/CubePlacement")
+    cube_placement = UsdGeom.Xform.Define(stage, f"{root}/CubePlacement")
     cube_placement.AddTranslateOp().Set(Gf.Vec3d(*CUBE_START))
     # Vec3d 接收一个标量时，三个轴都取该值，得到等比缩放。
     cube_placement.AddScaleOp().Set(Gf.Vec3d(CUBE_SCALE))
-    cube_path = "/World/CubePlacement/DexCube"
+    cube_path = f"{root}/CubePlacement/DexCube"
     cube_prim = stage.DefinePrim(cube_path, "Xform")
     cube_prim.GetReferences().AddReference(str(ASSET_DIR / "objects/dex_cube/dex_cube_instanceable.usd"))
     # 后面会用 SingleRigidPrim 读取位置和速度，因此这里确认引用的根节点确实是刚体。
     if not cube_prim.HasAPI(UsdPhysics.RigidBodyAPI):
         raise ValueError(f"DexCube rigid body is missing at {cube_path}")
-    cube = world.scene.add(SingleRigidPrim(cube_path, name="dex_cube", reset_xform_properties=False))
 
-    # 第一次 reset 让 Isaac Sim 解析关节和刚体。之后可以查询关节索引并设置姿态。
-    world.reset()
-    # 每个自由度占据数组中的一个位置。用关节名查索引，避免依赖物理引擎的排列顺序。
-    home = np.zeros(robot.num_dof)
-    for index, angle in enumerate(ARM_HOME, start=1):
-        home[robot.get_dof_index(f"joint{index}")] = angle
-    # 把拇指根部放在装配验证时用的 0.28 rad 位置，其他手指沿用上面数组里的零值。
-    home[robot.get_dof_index("thumb_joint_0")] = 0.28
-    # 保存机器人默认关节状态。同时把当前关节放到这个姿态，并给驱动器设同样的目标。
-    robot.set_joints_default_state(positions=home)
-    robot.set_joint_positions(home)
-    robot.apply_action(ArticulationAction(joint_positions=home))
-
-    # 返回句柄。预览脚本用 world 推进仿真，用 robot 和 cube 读取实际状态。
-    return PickPlaceScene(world=world, robot=robot, cube=cube)
+    return robot_path, cube_path
